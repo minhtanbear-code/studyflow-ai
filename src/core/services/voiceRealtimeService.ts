@@ -68,7 +68,7 @@ export interface VoiceRoomSession {
   questions: SyncedQuestion[];
   currentQuestionIndex: number;
   startTime: number; // timestamp in ms
-  duration: number; // seconds (default 60)
+  duration: number; // seconds (default 300 - 5 minutes)
   deadline: number; // startTime + duration * 1000 in ms
   status: "active" | "completed";
 }

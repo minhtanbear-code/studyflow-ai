@@ -58,6 +58,10 @@ interface PKActiveVoiceQuizProps {
   customQuestions?: QuizQuestion[];
 }
 
+// Thời lượng mỗi câu hỏi Voice học: 5 phút (300 giây)
+const QUESTION_DURATION_SECONDS = 300;
+const QUESTION_DURATION_MS = QUESTION_DURATION_SECONDS * 1000;
+
 export function PKActiveVoiceQuiz({
   subject,
   roomName,
@@ -73,7 +77,7 @@ export function PKActiveVoiceQuiz({
   const [sessionData, setSessionData] = useState<VoiceRoomSession | null>(null);
   const [syncedQuestions, setSyncedQuestions] = useState<SyncedQuestion[]>([]);
   const [isLoadingSession, setIsLoadingSession] = useState(true);
-  const [sessionDeadline, setSessionDeadline] = useState<number>(Date.now() + 60000);
+  const [sessionDeadline, setSessionDeadline] = useState<number>(Date.now() + QUESTION_DURATION_MS);
 
   const [currentQIndex, setCurrentQIndex] = useState(0);
   const questions = syncedQuestions;
@@ -90,7 +94,17 @@ export function PKActiveVoiceQuiz({
     } as SyncedQuestion);
 
   // Countdown timer for current question (tính toán đồng bộ từ sessionDeadline)
-  const [timeLeft, setTimeLeft] = useState(60);
+  const [timeLeft, setTimeLeft] = useState(QUESTION_DURATION_SECONDS);
+
+  // Format thời gian đếm ngược: hiển thị mm:ss khi >= 60s (ví dụ 05:00, 04:53), và ss khi < 60s (ví dụ 53s)
+  const formatCountdown = (totalSeconds: number) => {
+    const m = Math.floor(totalSeconds / 60);
+    const s = totalSeconds % 60;
+    if (m > 0) {
+      return `${m}:${s.toString().padStart(2, "0")}`;
+    }
+    return `${s}s`;
+  };
 
   // Learning Support drawers/modals
   const [showHintModal, setShowHintModal] = useState(false);
@@ -163,7 +177,7 @@ export function PKActiveVoiceQuiz({
     history: Array<{ id: string; sender_id: string; payload: QuizSyncAction; created_at: string }>
   ) => {
     let maxQ = 0;
-    let targetDeadline = Date.now() + 60000;
+    let targetDeadline = Date.now() + QUESTION_DURATION_MS;
     let uScore = 0;
     let pScore = 0;
     let uStatus: PlayerQuizStatus = "answering";
@@ -180,7 +194,7 @@ export function PKActiveVoiceQuiz({
           targetDeadline =
             act.deadline ||
             ((act.startTime || act.startedAt || new Date(item.created_at).getTime()) +
-              (act.duration || act.durationSeconds || 60) * 1000);
+              (act.duration || act.durationSeconds || QUESTION_DURATION_SECONDS) * 1000);
           uStatus = "answering";
           uOpt = null;
           pStatus = "answering";
@@ -224,7 +238,7 @@ export function PKActiveVoiceQuiz({
       if (remote && remote.questions && remote.questions.length > 0) {
         setSessionData(remote);
         setSyncedQuestions(remote.questions);
-        setSessionDeadline(remote.deadline || Date.now() + 60000);
+        setSessionDeadline(remote.deadline || Date.now() + QUESTION_DURATION_MS);
         setIsLoadingSession(false);
         return true;
       }
@@ -246,12 +260,12 @@ export function PKActiveVoiceQuiz({
         if (!isSubscribed) return;
         setSessionData(remoteSession);
         setSyncedQuestions(remoteSession.questions);
-        setSessionDeadline(remoteSession.deadline || Date.now() + 60000);
+        setSessionDeadline(remoteSession.deadline || Date.now() + QUESTION_DURATION_MS);
         setIsLoadingSession(false);
       } else if (isHost) {
-        // Chủ phòng khởi tạo phiên học tập chính thức duy nhất
+        // Chủ phòng khởi tạo phiên học tập chính thức duy nhất (5 phút / câu)
         const now = Date.now();
-        const deadline = now + 60000;
+        const deadline = now + QUESTION_DURATION_MS;
         const canonical = buildCanonicalQuestions();
         const q0 = canonical[0];
         const q0Hash = computeQuestionHash(q0.q, q0.options);
@@ -265,7 +279,7 @@ export function PKActiveVoiceQuiz({
           questions: canonical,
           currentQuestionIndex: 0,
           startTime: now,
-          duration: 60,
+          duration: QUESTION_DURATION_SECONDS,
           deadline,
           status: "active",
         };
@@ -282,10 +296,10 @@ export function PKActiveVoiceQuiz({
           answerOptions: q0.options,
           questionContentHash: q0Hash,
           startTime: now,
-          duration: 60,
+          duration: QUESTION_DURATION_SECONDS,
           deadline,
           startedAt: now,
-          durationSeconds: 60,
+          durationSeconds: QUESTION_DURATION_SECONDS,
         });
 
         if (!isSubscribed) return;
@@ -303,7 +317,7 @@ export function PKActiveVoiceQuiz({
             if (!isSubscribed) return;
             setSessionData(sess);
             setSyncedQuestions(sess.questions);
-            setSessionDeadline(sess.deadline || Date.now() + 60000);
+            setSessionDeadline(sess.deadline || Date.now() + QUESTION_DURATION_MS);
             setIsLoadingSession(false);
           }
         }, 300);
@@ -323,7 +337,7 @@ export function PKActiveVoiceQuiz({
     // 3. Lắng nghe các sự kiện đồng bộ realtime (Realtime authoritative event stream)
     const unsub = voiceRealtimeService.subscribeToQuizSync(roomCode, (action) => {
       if (action.type === "init_question") {
-        const dLine = action.deadline || ((action.startTime || action.startedAt || Date.now()) + 60000);
+        const dLine = action.deadline || ((action.startTime || action.startedAt || Date.now()) + QUESTION_DURATION_MS);
         setSessionDeadline(dLine);
         setTimeLeft(Math.max(0, Math.ceil((dLine - Date.now()) / 1000)));
 
@@ -358,7 +372,7 @@ export function PKActiveVoiceQuiz({
       } else if (action.type === "advance_question") {
         if (action.nextQuestionIndex > currentQIndex) {
           setCurrentQIndex(action.nextQuestionIndex);
-          const dLine = action.deadline || ((action.startTime || action.startedAt || Date.now()) + 60000);
+          const dLine = action.deadline || ((action.startTime || action.startedAt || Date.now()) + QUESTION_DURATION_MS);
           setSessionDeadline(dLine);
           setTimeLeft(Math.max(0, Math.ceil((dLine - Date.now()) / 1000)));
           setUserStatus("answering");
@@ -675,12 +689,12 @@ export function PKActiveVoiceQuiz({
       const nextIdx = currentQIndex + 1;
       const targetQ = questions[nextIdx];
       const now = Date.now();
-      const newDeadline = now + 60000;
+      const newDeadline = now + QUESTION_DURATION_MS;
       const qHash = computeQuestionHash(targetQ.q, targetQ.options);
 
       setCurrentQIndex(nextIdx);
       setSessionDeadline(newDeadline);
-      setTimeLeft(60);
+      setTimeLeft(QUESTION_DURATION_SECONDS);
       setUserStatus("answering");
       setUserSelectedOption(null);
       setPeerStatus("answering");
@@ -703,10 +717,10 @@ export function PKActiveVoiceQuiz({
           optionsAnalysis: targetQ.optionsAnalysis,
           takeaway: targetQ.takeaway,
           startTime: now,
-          duration: 60,
+          duration: QUESTION_DURATION_SECONDS,
           deadline: newDeadline,
           startedAt: now,
-          durationSeconds: 60,
+          durationSeconds: QUESTION_DURATION_SECONDS,
         });
       }
     }
@@ -996,7 +1010,7 @@ export function PKActiveVoiceQuiz({
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
-                <span>{timeLeft}s</span>
+                <span>{formatCountdown(timeLeft)}</span>
               </div>
             </div>
 
